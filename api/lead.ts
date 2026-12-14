@@ -15,6 +15,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { mailgunConfig, send } from "../server/mailgun.js";
+import { postToCrm } from "../server/crm.js";
 import { learnerEmail, staffEmail, type LeadForEmail } from "../server/leadEmails.js";
 
 /** Generous for a real submission, mean enough to stop anyone posting a book. */
@@ -149,6 +150,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
        than fired and forgotten, because a serverless function can be frozen
        the moment it responds and the send would never leave. */
     await notify(sql, id, lead);
+    await forwardToCrm(sql, id, lead);
 
     return res.status(201).json({ ok: true });
   } catch (err) {
@@ -210,5 +212,30 @@ async function notify(
   } catch (err) {
     // The emails went; only the bookkeeping failed. Not worth a 500.
     console.error("[lead] could not record email status:", err);
+  }
+}
+
+/**
+ * Hands the lead to LCBT's CRM and stamps `forwarded_at`. Only people who
+ * ticked the marketing box go: the CRM turns these into segmented marketing
+ * lists, and the matches email (which everyone gets) is not marketing. Failures
+ * are logged and swallowed; `forwarded_at` staying null is what lets them be
+ * replayed.
+ */
+async function forwardToCrm(
+  sql: NeonQueryFunction<false, false>,
+  id: unknown,
+  lead: Lead,
+): Promise<void> {
+  if (!lead.marketingConsent) return;
+  try {
+    await postToCrm({
+      email: lead.email,
+      matchedCourseIds: lead.matchedCourseIds,
+      answers: (lead.answers ?? {}) as Record<string, unknown>,
+    });
+    await sql`update leads set forwarded_at = now() where id = ${id as number}`;
+  } catch (err) {
+    console.error("[lead] CRM forward failed:", err);
   }
 }
