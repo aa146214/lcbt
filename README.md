@@ -28,6 +28,7 @@ app runs end to end, storing leads in `localStorage` and loading no tracking.
 | --- | --- |
 | `VITE_LEAD_ENDPOINT` | Where captured leads are POSTed. Unset → `localStorage`. |
 | `VITE_GTM_ID` | GTM container, e.g. `GTM-XXXXXXX`. Unset → no tracking script loads. |
+| `VITE_SNAP_PIXEL_ID` | Snapchat Pixel ID. Unset → Snap is never loaded. Fires `SIGN_UP` (hashed email) only when the email form is submitted with the marketing box ticked. |
 | `VITE_SITE_URL` | Public origin, for the absolute share-image URL. On Vercel this resolves itself from the project's production domain. |
 | `VITE_ANALYTICS_DEBUG` | `true` logs every analytics payload to the console. |
 

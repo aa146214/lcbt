@@ -26,6 +26,7 @@ declare global {
   interface Window {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
+    snaptr?: (...args: unknown[]) => void;
   }
 }
 
@@ -187,11 +188,61 @@ export function trackEmailView(savedCount: number) {
   push("quiz_email_view", { saved_count: savedCount });
 }
 
-export function trackEmailSubmitted(savedCount: number, marketingConsent: boolean) {
+export function trackEmailSubmitted(savedCount: number, marketingConsent: boolean, email?: string) {
   push("quiz_email_submitted", {
     saved_count: savedCount,
     marketing_consent: marketingConsent,
   });
+  if (marketingConsent && email) void trackSnapSignUp(email);
+}
+
+/**
+ * SNAPCHAT PIXEL
+ * --------------
+ * Loaded only at the moment someone submits their email WITH the marketing
+ * box ticked, never on page load: nothing goes to Snapchat for anyone who has
+ * not opted in. The email is sent as a SHA-256 hash (Snap's
+ * `user_hashed_email`), lower-cased and trimmed as Snap requires, never in
+ * the clear. Off entirely unless VITE_SNAP_PIXEL_ID is set.
+ */
+async function sha256(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function loadSnap() {
+  if (window.snaptr) return;
+  // Snap's standard base code: a queueing stub until scevent.min.js arrives.
+  const stub = ((...args: unknown[]) => {
+    const fn = stub as unknown as { handleRequest?: (...a: unknown[]) => void; queue: unknown[] };
+    if (fn.handleRequest) fn.handleRequest(...args);
+    else fn.queue.push(args);
+  }) as unknown as NonNullable<Window["snaptr"]>;
+  (stub as unknown as { queue: unknown[] }).queue = [];
+  window.snaptr = stub;
+  const script = document.createElement("script");
+  script.async = true;
+  script.src = "https://sc-static.net/scevent.min.js";
+  document.head.appendChild(script);
+}
+
+async function trackSnapSignUp(email: string) {
+  const pixelId = import.meta.env.VITE_SNAP_PIXEL_ID;
+  if (!pixelId || typeof window === "undefined" || !crypto?.subtle) return;
+  try {
+    const hashed = await sha256(email.trim().toLowerCase());
+    loadSnap();
+    window.snaptr?.("init", pixelId, { user_hashed_email: hashed });
+    window.snaptr?.("track", "SIGN_UP", {
+      sign_up_method: "course-match-quiz",
+      user_hashed_email: hashed,
+    });
+    if (DEBUG) console.info("[analytics] snap SIGN_UP sent");
+  } catch (err) {
+    // Tracking must never get in the way of the lead being saved.
+    console.error("[snap]", err);
+  }
 }
 
 export function trackShare(courseId: string, method: string) {

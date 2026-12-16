@@ -48,7 +48,7 @@ export function EmailCapture({
         marketingConsent: consent,
         leadType: registerInterest ? "registration" : "matches",
       });
-      trackEmailSubmitted(saved.length, consent);
+      trackEmailSubmitted(saved.length, consent, email);
       onDone();
     } catch (err) {
       console.error(err);
